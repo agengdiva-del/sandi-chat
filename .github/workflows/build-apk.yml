@@ -5,6 +5,10 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+defaults:
+  run:
+    working-directory: android
+    
 jobs:
   build:
     runs-on: ubuntu-latest
