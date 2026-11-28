@@ -1,0 +1,267 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable Global Helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidMemberList(list) {
+      return list is list &&
+             list.size() >= 1 &&
+             list.size() <= 2 &&
+             list[0] is string &&
+             isValidId(list[0]) &&
+             (list.size() == 1 || (list[1] is string && isValidId(list[1])));
+    }
+
+    // Entity Validators
+    function isValidPublicUser(data) {
+      return data.userId is string && isValidId(data.userId) &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+             (!('bio' in data) || (data.bio is string && data.bio.size() <= 160)) &&
+             data.publicKeyBase64 is string && data.publicKeyBase64.size() >= 20 && data.publicKeyBase64.size() <= 512 &&
+             data.keyFingerprint is string && data.keyFingerprint.size() >= 16 && data.keyFingerprint.size() <= 128 &&
+             data.online is bool &&
+             data.discoverable is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPrivateUser(data) {
+      return data.userId is string && isValidId(data.userId) &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 120)) &&
+             data.verifiedPeerIds is list && data.verifiedPeerIds.size() <= 200 &&
+             (data.verifiedPeerIds.size() == 0 || data.verifiedPeerIds[0] is string) &&
+             (!('readReceiptsEnabled' in data) || data.readReceiptsEnabled is bool) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidChat(data) {
+      return isValidMemberList(data.memberUids) &&
+             data.createdBy is string && isValidId(data.createdBy) &&
+             data.lastMessageType in ['NONE', 'TEXT', 'VOICE', 'CALL'] &&
+             (!('lastMessageCiphertext' in data) || (data.lastMessageCiphertext is string && data.lastMessageCiphertext.size() <= 4096)) &&
+             (!('lastMessageIv' in data) || (data.lastMessageIv is string && data.lastMessageIv.size() <= 64)) &&
+             (!('lastMessageSenderId' in data) || (data.lastMessageSenderId is string && isValidId(data.lastMessageSenderId))) &&
+             (!('lastMessageAt' in data) || (data.lastMessageAt is timestamp && data.lastMessageAt <= request.time)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidMessage(data, chatId) {
+      return data.chatId is string && data.chatId == chatId &&
+             data.senderId is string && isValidId(data.senderId) &&
+             isValidMemberList(data.memberUids) &&
+             data.messageType in ['TEXT', 'VOICE'] &&
+             data.ciphertext is string && data.ciphertext.size() >= 1 && data.ciphertext.size() <= 262144 &&
+             data.iv is string && data.iv.size() >= 8 && data.iv.size() <= 64 &&
+             data.senderKeyFingerprint is string && data.senderKeyFingerprint.size() >= 8 && data.senderKeyFingerprint.size() <= 128 &&
+             (!('durationSec' in data) || (data.durationSec is int && data.durationSec >= 0 && data.durationSec <= 300)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCall(data) {
+      return data.callerId is string && isValidId(data.callerId) &&
+             data.calleeId is string && isValidId(data.calleeId) &&
+             isValidMemberList(data.memberUids) &&
+             data.callerName is string && data.callerName.size() >= 1 && data.callerName.size() <= 60 &&
+             data.calleeName is string && data.calleeName.size() >= 1 && data.calleeName.size() <= 60 &&
+             data.status in ['ringing', 'active', 'ended', 'declined', 'missed'] &&
+             data.sasCode is string && data.sasCode.size() >= 4 && data.sasCode.size() <= 32 &&
+             (!('callerMuted' in data) || data.callerMuted is bool) &&
+             (!('calleeMuted' in data) || data.calleeMuted is bool) &&
+             (!('durationSeconds' in data) || (data.durationSeconds is int && data.durationSeconds >= 0 && data.durationSeconds <= 86400)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAudioFrame(data, callId) {
+      return data.callId is string && data.callId == callId &&
+             data.senderId is string && isValidId(data.senderId) &&
+             isValidMemberList(data.memberUids) &&
+             data.sequence is int && data.sequence >= 0 && data.sequence <= 1000000 &&
+             data.ciphertext is string && data.ciphertext.size() >= 1 && data.ciphertext.size() <= 65536 &&
+             data.iv is string && data.iv.size() >= 8 && data.iv.size() <= 64 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    // 1. Public User Directory + E2EE Public Keys (Non-PII)
+    match /users_public/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn() && existing().discoverable == true;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'publicKeyBase64', 'keyFingerprint', 'online', 'discoverable', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'bio', 'publicKeyBase64', 'keyFingerprint', 'online', 'discoverable', 'createdAt', 'updatedAt']) &&
+                       isValidPublicUser(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidPublicUser(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'bio', 'publicKeyBase64', 'keyFingerprint', 'online', 'discoverable', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // 2. Private User PII & Verified Contacts
+    match /users_private/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if isSignedIn() && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'verifiedPeerIds', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'email', 'verifiedPeerIds', 'readReceiptsEnabled', 'createdAt', 'updatedAt']) &&
+                       isValidPrivateUser(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidPrivateUser(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['email', 'verifiedPeerIds', 'readReceiptsEnabled', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // 3. Encrypted Chats
+    match /chats/{chatId} {
+      allow get: if isSignedIn() && isValidId(chatId) && request.auth.uid in existing().memberUids;
+      allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+      allow create: if isSignedIn() &&
+                       isValidId(chatId) &&
+                       isValidChat(incoming()) &&
+                       request.auth.uid in incoming().memberUids &&
+                       incoming().createdBy == request.auth.uid &&
+                       incoming().keys().hasAll(['memberUids', 'createdBy', 'lastMessageType', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['memberUids', 'createdBy', 'lastMessageCiphertext', 'lastMessageIv', 'lastMessageSenderId', 'lastMessageType', 'lastMessageAt', 'createdAt', 'updatedAt']);
+
+      allow update: if isSignedIn() &&
+                       isValidId(chatId) &&
+                       request.auth.uid in existing().memberUids &&
+                       isValidChat(incoming()) &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().memberUids == existing().memberUids &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['lastMessageCiphertext', 'lastMessageIv', 'lastMessageSenderId', 'lastMessageType', 'lastMessageAt', 'updatedAt']);
+
+      allow delete: if false;
+
+      // 4. End-to-End Encrypted Messages Subcollection
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && isValidId(chatId) && isValidId(messageId) && request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(chatId) &&
+                         isValidId(messageId) &&
+                         isValidMessage(incoming(), chatId) &&
+                         incoming().senderId == request.auth.uid &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['chatId', 'senderId', 'memberUids', 'messageType', 'ciphertext', 'iv', 'senderKeyFingerprint', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['chatId', 'senderId', 'memberUids', 'messageType', 'ciphertext', 'iv', 'senderKeyFingerprint', 'durationSec', 'createdAt', 'updatedAt']) &&
+                         exists(/databases/$(database)/documents/chats/$(chatId)) &&
+                         get(/databases/$(database)/documents/chats/$(chatId)).data.memberUids == incoming().memberUids;
+
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(chatId) && isValidId(messageId) && existing().senderId == request.auth.uid;
+      }
+    }
+
+    // 5. Real-time Voice Calls & History
+    match /calls/{callId} {
+      allow get: if isSignedIn() && isValidId(callId) && request.auth.uid in existing().memberUids;
+      allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+      allow create: if isSignedIn() &&
+                       isValidId(callId) &&
+                       isValidCall(incoming()) &&
+                       incoming().callerId == request.auth.uid &&
+                       request.auth.uid in incoming().memberUids &&
+                       incoming().calleeId in incoming().memberUids &&
+                       incoming().status == 'ringing' &&
+                       incoming().keys().hasAll(['callerId', 'calleeId', 'memberUids', 'callerName', 'calleeName', 'status', 'sasCode', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['callerId', 'calleeId', 'memberUids', 'callerName', 'calleeName', 'status', 'sasCode', 'callerMuted', 'calleeMuted', 'durationSeconds', 'createdAt', 'updatedAt']);
+
+      allow update: if isSignedIn() &&
+                       isValidId(callId) &&
+                       request.auth.uid in existing().memberUids &&
+                       isValidCall(incoming()) &&
+                       !(existing().status in ['ended', 'declined', 'missed']) &&
+                       incoming().callerId == existing().callerId &&
+                       incoming().calleeId == existing().calleeId &&
+                       incoming().memberUids == existing().memberUids &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (
+                           request.auth.uid == existing().calleeId &&
+                           existing().status == 'ringing' &&
+                           incoming().status in ['active', 'declined'] &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+                         ) ||
+                         (
+                           existing().status == 'ringing' &&
+                           incoming().status in ['ended', 'missed'] &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'durationSeconds', 'updatedAt'])
+                         ) ||
+                         (
+                           existing().status == 'active' &&
+                           incoming().status in ['active', 'ended'] &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'callerMuted', 'calleeMuted', 'durationSeconds', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if false;
+
+      // 6. Encrypted Audio Frames for Active Voice Calls
+      match /audioFrames/{frameId} {
+        allow get: if isSignedIn() && isValidId(callId) && isValidId(frameId) && request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(callId) &&
+                         isValidId(frameId) &&
+                         isValidAudioFrame(incoming(), callId) &&
+                         incoming().senderId == request.auth.uid &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['callId', 'senderId', 'memberUids', 'sequence', 'ciphertext', 'iv', 'createdAt']) &&
+                         incoming().keys().hasOnly(['callId', 'senderId', 'memberUids', 'sequence', 'ciphertext', 'iv', 'createdAt']) &&
+                         exists(/databases/$(database)/documents/calls/$(callId)) &&
+                         get(/databases/$(database)/documents/calls/$(callId)).data.memberUids == incoming().memberUids;
+
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(callId) && isValidId(frameId) && request.auth.uid in existing().memberUids;
+      }
+    }
+  }
+}

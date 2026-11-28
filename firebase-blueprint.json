@@ -1,0 +1,131 @@
+{
+  "entities": {
+    "PublicUser": {
+      "title": "PublicUser",
+      "description": "Public directory profile and E2EE ECDH P-256 public key for a registered user (strictly non-PII).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the user." },
+        "displayName": { "type": "string", "description": "Display name shown in chats and contacts." },
+        "bio": { "type": "string", "description": "Optional user status bio." },
+        "publicKeyBase64": { "type": "string", "description": "Base64-encoded X.509 EC P-256 public key for ECDH key agreement." },
+        "keyFingerprint": { "type": "string", "description": "SHA-256 hex fingerprint of the user's public key." },
+        "online": { "type": "boolean", "description": "Whether the user is currently active." },
+        "discoverable": { "type": "boolean", "description": "Whether the user is discoverable in contact directory." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp of profile creation (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last profile update (FieldValue.serverTimestamp())." }
+      },
+      "required": ["userId", "displayName", "publicKeyBase64", "keyFingerprint", "online", "discoverable", "createdAt", "updatedAt"]
+    },
+    "PrivateUser": {
+      "title": "PrivateUser",
+      "description": "Owner-only private PII and verified peer security records.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "email": { "type": "string", "description": "Owner email address (strictly private)." },
+        "verifiedPeerIds": { "type": "array", "description": "List of peer UIDs whose E2EE safety numbers have been verified." },
+        "readReceiptsEnabled": { "type": "boolean", "description": "Whether read receipts are enabled." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["userId", "verifiedPeerIds", "createdAt", "updatedAt"]
+    },
+    "ChatThread": {
+      "title": "ChatThread",
+      "description": "Metadata for an encrypted 1-on-1 or self-chat conversation.",
+      "type": "object",
+      "properties": {
+        "memberUids": { "type": "array", "description": "1 or 2 participant UIDs." },
+        "createdBy": { "type": "string", "description": "UID of the user who initiated the chat." },
+        "lastMessageCiphertext": { "type": "string", "description": "AES-256-GCM Base64 ciphertext preview of latest message." },
+        "lastMessageIv": { "type": "string", "description": "Base64 12-byte GCM IV of latest message preview." },
+        "lastMessageSenderId": { "type": "string", "description": "Sender UID of latest message." },
+        "lastMessageType": { "type": "string", "enum": ["NONE", "TEXT", "VOICE", "CALL"], "description": "Type of latest activity." },
+        "lastMessageAt": { "type": "string", "format": "date-time", "description": "Server timestamp of latest message." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["memberUids", "createdBy", "lastMessageType", "createdAt", "updatedAt"]
+    },
+    "EncryptedMessage": {
+      "title": "EncryptedMessage",
+      "description": "End-to-end encrypted text or voice-note message inside a chat.",
+      "type": "object",
+      "properties": {
+        "chatId": { "type": "string", "description": "Parent chat ID." },
+        "senderId": { "type": "string", "description": "Authenticated sender UID." },
+        "memberUids": { "type": "array", "description": "Denormalized participant UIDs matching parent chat." },
+        "messageType": { "type": "string", "enum": ["TEXT", "VOICE"], "description": "Message payload type." },
+        "ciphertext": { "type": "string", "description": "Base64 AES-256-GCM encrypted payload." },
+        "iv": { "type": "string", "description": "Base64 12-byte GCM initialization vector." },
+        "senderKeyFingerprint": { "type": "string", "description": "Sender public key fingerprint used for derivation." },
+        "durationSec": { "type": "integer", "description": "Optional voice note duration in seconds." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["chatId", "senderId", "memberUids", "messageType", "ciphertext", "iv", "senderKeyFingerprint", "createdAt", "updatedAt"]
+    },
+    "VoiceCall": {
+      "title": "VoiceCall",
+      "description": "Real-time voice call signaling and history entry with E2EE SAS verification code.",
+      "type": "object",
+      "properties": {
+        "callerId": { "type": "string", "description": "UID of the caller." },
+        "calleeId": { "type": "string", "description": "UID of the callee." },
+        "memberUids": { "type": "array", "description": "Participant UIDs." },
+        "callerName": { "type": "string", "description": "Caller display name." },
+        "calleeName": { "type": "string", "description": "Callee display name." },
+        "status": { "type": "string", "enum": ["ringing", "active", "ended", "declined", "missed"], "description": "Call lifecycle state." },
+        "sasCode": { "type": "string", "description": "Short Authentication String derived from ECDH shared secret." },
+        "callerMuted": { "type": "boolean", "description": "Caller mute state." },
+        "calleeMuted": { "type": "boolean", "description": "Callee mute state." },
+        "durationSeconds": { "type": "integer", "description": "Total active call duration in seconds." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["callerId", "calleeId", "memberUids", "callerName", "calleeName", "status", "sasCode", "createdAt", "updatedAt"]
+    },
+    "CallAudioFrame": {
+      "title": "CallAudioFrame",
+      "description": "AES-256-GCM encrypted live PCM audio frame relayed during an active voice call.",
+      "type": "object",
+      "properties": {
+        "callId": { "type": "string", "description": "Parent call ID." },
+        "senderId": { "type": "string", "description": "Sender UID." },
+        "memberUids": { "type": "array", "description": "Denormalized participant UIDs matching parent call." },
+        "sequence": { "type": "integer", "description": "Monotonic frame sequence number." },
+        "ciphertext": { "type": "string", "description": "Base64 AES-256-GCM encrypted audio frame." },
+        "iv": { "type": "string", "description": "Base64 12-byte GCM IV." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["callId", "senderId", "memberUids", "sequence", "ciphertext", "iv", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users_public/{userId}": {
+      "schema": { "$ref": "#/entities/PublicUser" },
+      "description": "Discoverable public identities and ECDH P-256 public keys."
+    },
+    "/users_private/{userId}": {
+      "schema": { "$ref": "#/entities/PrivateUser" },
+      "description": "Owner-only private profile metadata and verified peer lists."
+    },
+    "/chats/{chatId}": {
+      "schema": { "$ref": "#/entities/ChatThread" },
+      "description": "Encrypted chat thread metadata shared by participants."
+    },
+    "/chats/{chatId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/EncryptedMessage" },
+      "description": "End-to-end encrypted text and voice messages."
+    },
+    "/calls/{callId}": {
+      "schema": { "$ref": "#/entities/VoiceCall" },
+      "description": "Real-time voice call signaling and call history."
+    },
+    "/calls/{callId}/audioFrames/{frameId}": {
+      "schema": { "$ref": "#/entities/CallAudioFrame" },
+      "description": "End-to-end encrypted live audio chunks for active voice calls."
+    }
+  }
+}

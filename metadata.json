@@ -1,0 +1,6 @@
+{
+  "name": "SandiChat",
+  "description": "Aplikasi pesan instan, panggilan suara, dan enkripsi ujung-ke-ujung.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">SandiChat</string>
+    <string name="auth_tagline">Pesan instan &amp; panggilan suara terenkripsi ujung-ke-ujung</string>
+    <string name="auth_subtitle">Kunci privat ECDH P-256 disimpan di perangkat Anda. Pesan dan suara dienkripsi dengan AES-256-GCM sebelum dikirim.</string>
+    <string name="auth_sign_in_google">Masuk dengan Google</string>
+    <string name="auth_loading">Menyiapkan brankas kunci…</string>
+    <string name="nav_chats">Obrolan</string>
+    <string name="nav_calls">Panggilan</string>
+    <string name="nav_security">Keamanan</string>
+    <string name="e2ee_badge_label">Terenkripsi ujung-ke-ujung</string>
+    <string name="mic_permission_required">Izin mikrofon diperlukan untuk panggilan suara dan pesan suara terenkripsi.</string>
+    <string name="action_grant_mic">Izinkan Mikrofon</string>
+</resources>
